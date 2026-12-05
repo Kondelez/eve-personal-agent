@@ -3,18 +3,74 @@
 
 @theme {
   --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
 }
 
 :root {
-  --ui-primary: black;
-  --ui-container: var(--container-3xl);
-  --ui-radius: 0.15rem;
+  --ui-primary: #1f1d1a;
+  --ui-container: var(--container-4xl);
+  --ui-radius: 0.5rem;
+  --ui-header-height: 3rem;
+
+  /* Warm alabaster paper palette (light mode) */
+  --ui-bg: #faf8f5;
+  --ui-bg-muted: #f3efe8;
+  --ui-bg-elevated: #efeae1;
+  --ui-bg-accented: #e6dfd4;
+  --ui-bg-inverted: #1f1d1a;
+
+  --ui-border: #e6e0d6;
+  --ui-border-muted: #efeae1;
+  --ui-border-accented: #d4cbc0;
+
+  --ui-text-highlighted: #1f1d1a;
+  --ui-text: #2c2925;
+  --ui-text-toned: #524d46;
+  --ui-text-muted: #787168;
+  --ui-text-dimmed: #9a9287;
+  --ui-text-inverted: #faf8f5;
+
+  /* Editorial accent & composer surfaces */
+  --eve-composer: #ffffff;
+  --eve-accent: #c6613f;
+  --eve-accent-hover: #b35232;
+  --eve-accent-soft: color-mix(in oklab, #c6613f 11%, transparent);
+  --eve-composer-ring: #dfd8cd;
+  --eve-composer-focus: #c6613f;
+  --eve-shadow: 0 2px 12px rgb(31 29 26 / 5%), 0 1px 2px rgb(31 29 26 / 4%);
+
   overscroll-behavior-y: none;
 }
 
 .dark {
-  --ui-primary: white;
+  --ui-primary: #f4f1ea;
+
+  /* Warm charcoal espresso palette (dark mode) */
+  --ui-bg: #1c1b19;
+  --ui-bg-muted: #23211e;
+  --ui-bg-elevated: #2b2925;
+  --ui-bg-accented: #35322d;
+  --ui-bg-inverted: #f4f1ea;
+
+  --ui-border: #33302b;
+  --ui-border-muted: #292723;
+  --ui-border-accented: #46423c;
+
+  --ui-text-highlighted: #f4f1ea;
+  --ui-text: #e6e1d8;
+  --ui-text-toned: #c3bcb1;
+  --ui-text-muted: #989186;
+  --ui-text-dimmed: #736d64;
+  --ui-text-inverted: #1c1b19;
+
+  --eve-composer: #252320;
+  --eve-accent: #d97757;
+  --eve-accent-hover: #e38667;
+  --eve-accent-soft: color-mix(in oklab, #d97757 14%, transparent);
+  --eve-composer-ring: #38352f;
+  --eve-composer-focus: #d97757;
+  --eve-shadow: 0 4px 18px rgb(0 0 0 / 28%), 0 1px 2px rgb(0 0 0 / 18%);
 }
 
 ::view-transition-old(root),
@@ -24,7 +80,7 @@
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: oklch(25% 0 0 / 0.5) transparent;
+  scrollbar-color: color-mix(in oklab, var(--ui-text-muted) 28%, transparent) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -37,27 +93,17 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background: oklch(25% 0 0 / 0.5);
+  background: color-mix(in oklab, var(--ui-text-muted) 28%, transparent);
   border-radius: 3px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: oklch(35% 0 0 / 0.6);
-}
-
-.dark {
-  --ui-bg: oklch(14.5% 0 0);
-  --ui-bg-muted: oklch(17.5% 0 0);
-  --ui-bg-elevated: oklch(20.5% 0 0);
-  --ui-bg-accented: oklch(26.9% 0 0);
-  --ui-border: oklch(26.9% 0 0);
-  --ui-border-muted: oklch(23% 0 0);
-  --ui-border-accented: oklch(30% 0 0);
+  background: color-mix(in oklab, var(--ui-text-muted) 45%, transparent);
 }
 
 @layer base {
   body {
-    @apply antialiased;
+    @apply antialiased bg-default text-default;
   }
 }
 
@@ -65,9 +111,73 @@
   background:
     radial-gradient(
       ellipse 90% 60% at 50% -15%,
-      color-mix(in oklab, var(--ui-text-toned) 14%, transparent),
+      color-mix(in oklab, var(--eve-accent) 10%, transparent),
       transparent 72%
     );
+}
+
+/* Editorial markdown rhythm inside assistant replies */
+.eve-prose {
+  font-size: 0.96875rem;
+  line-height: 1.68;
+  color: var(--ui-text);
+}
+
+.eve-prose :where(p, ul, ol, blockquote, pre, table) {
+  margin-top: 0.7em;
+  margin-bottom: 0.7em;
+}
+
+.eve-prose :where(h1, h2, h3, h4) {
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 1.25em;
+  margin-bottom: 0.45em;
+}
+
+.eve-prose :where(ul, ol) {
+  padding-inline-start: 1.35rem;
+}
+
+.eve-prose :where(li) {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.eve-prose :where(a) {
+  color: var(--eve-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in oklab, var(--eve-accent) 40%, transparent);
+}
+
+.eve-prose :where(a:hover) {
+  text-decoration-color: var(--eve-accent);
+}
+
+.eve-prose :where(code):not(pre code) {
+  border-radius: 0.375rem;
+  background: var(--ui-bg-elevated);
+  padding: 0.12em 0.38em;
+  font-size: 0.87em;
+  color: var(--ui-text-highlighted);
+}
+
+.eve-prose :where(pre) {
+  border-radius: 0.75rem;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.eve-prose :where(blockquote) {
+  border-inline-start: 2px solid var(--ui-border-accented);
+  padding-inline-start: 0.9rem;
+  color: var(--ui-text-toned);
 }
 
 html.dark .shiki span {

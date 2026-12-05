@@ -62,24 +62,25 @@ onMounted(() => void openChat());
     <template #header>
       <AppNavbar>
         <template #title>
-          <div class="flex items-center gap-3">
-            <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-800 ring-1 ring-teal-900/10 dark:bg-teal-950 dark:text-teal-200 dark:ring-teal-200/20">
-              <AppLogo class="h-3.5 w-auto" />
-            </span>
-            <div class="min-w-0">
-              <p class="text-sm font-semibold leading-tight text-highlighted">Eve</p>
-              <p class="text-xs leading-tight text-muted">Web and SMS in one chat</p>
-            </div>
-          </div>
+          <button
+            type="button"
+            class="flex items-center gap-2 rounded-lg py-1 text-left transition-opacity hover:opacity-80"
+            :aria-label="startOpen ? 'Back to conversation' : 'Eve'"
+            @click="startOpen = false"
+          >
+            <UIcon name="i-lucide-sparkle" class="size-4 text-(--eve-accent)" />
+            <span class="font-serif text-[19px] font-medium leading-none tracking-tight text-highlighted">Eve</span>
+          </button>
         </template>
 
         <UTooltip v-if="chat && !error" :text="startOpen ? 'Back to conversation' : 'Start screen'" :kbds="startOpen ? undefined : ['meta', 'O']">
           <UButton
             variant="ghost"
             color="neutral"
+            size="sm"
             :icon="startOpen ? 'i-lucide-messages-square' : 'i-lucide-house'"
             :aria-label="startOpen ? 'Back to conversation' : 'Start screen'"
-            class="rounded-lg"
+            class="rounded-lg text-muted hover:text-highlighted"
             @click="startOpen ? startOpen = false : openStart()"
           />
         </UTooltip>
@@ -88,24 +89,14 @@ onMounted(() => void openChat());
             type="button"
             :variant="searchOpen ? 'soft' : 'ghost'"
             color="neutral"
+            size="sm"
             icon="i-lucide-search"
             aria-label="Find in conversation"
             :aria-expanded="searchOpen"
-            class="rounded-lg"
+            class="rounded-lg text-muted hover:text-highlighted"
             @click="openSearch"
-          >
-            <span class="hidden sm:inline">Search</span>
-          </UButton>
+          />
         </UTooltip>
-        <UButton
-          to="/settings/profile"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-smartphone"
-          aria-label="SMS settings"
-          title="SMS settings"
-          class="rounded-lg"
-        />
       </AppNavbar>
     </template>
 

@@ -72,8 +72,9 @@ export default defineNuxtConfig({
 
   fonts: {
     families: [
-      { name: 'Geist', weights: ['100 900'], global: true },
-      { name: 'Geist Mono', weights: ['100 900'], global: true },
+      { name: "Geist", weights: ["100 900"], global: true },
+      { name: "Geist Mono", weights: ["100 900"], global: true },
+      { name: "Newsreader", weights: ["400 600"], global: true },
     ],
   },
 

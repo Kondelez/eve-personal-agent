@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const colorMode = useColorMode();
 
-const themeColor = computed(() => (colorMode.value === "dark" ? "#1b1718" : "#ffffff"));
+const themeColor = computed(() => (colorMode.value === "dark" ? "#1c1b19" : "#faf8f5"));
 
 useHead({
   meta: [

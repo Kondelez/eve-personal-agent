@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import { CopilotChatAssistantMessage, CopilotChatInput, CopilotChatUserMessage, CopilotChatView } from "@copilotkit/vue/v2";
-import type { AssistantMessage, Attachment, ToolsMenuItem, UserMessage } from "@copilotkit/vue/v2";
-import "@copilotkit/vue/styles.css";
+import type { DropdownMenuItem } from "@nuxt/ui";
 import type { UIMessage } from "ai";
-import type { Component } from "vue";
 import { authClient } from "~/lib/auth-client";
 import type { AccountChat } from "#shared/types/account-chat";
 import { chatMediaId } from "#shared/chat-media";
@@ -36,6 +33,7 @@ const { pendingChallenges, failedChallenges, tryResumeConnectedChallenges } = us
 
 const input = ref("");
 const viewport = useTemplateRef("viewport");
+const composer = useTemplateRef("composer");
 const photosInput = useTemplateRef("photosInput");
 const cameraInput = useTemplateRef("cameraInput");
 const filesInput = useTemplateRef("filesInput");
@@ -45,6 +43,7 @@ const submitting = ref(false);
 const dictating = ref(false);
 const draggingFiles = ref(false);
 let dragDepth = 0;
+
 const view = authClient.useSession();
 const localHour = ref<number>();
 onMounted(() => { localHour.value = new Date().getHours(); });
@@ -55,27 +54,13 @@ const greeting = computed(() => {
 
   const firstName = view.value?.data?.user?.name?.trim().split(/\s+/)[0];
   const time = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  return firstName ? `${time}, ${firstName}` : `${time}`;
+  return firstName ? `${time}, ${firstName}` : time;
 });
+
 const attachmentError = ref("");
 const composerDisabled = computed(() => preparingFiles.value || submitting.value || dictating.value || !!regenerating.value);
 const hasDraft = computed(() => Boolean(input.value.trim() || attachments.value.length));
 const canSend = computed(() => hasDraft.value && !isBusy.value && !composerDisabled.value);
-const visibleMessages = computed(() => startOpen.value ? [] : messages.value.map((message) => {
-  const role = message.role === "user" ? "user" : "assistant";
-  const renderer: Component = role === "user" ? CopilotChatUserMessage : CopilotChatAssistantMessage;
-  const preview: UserMessage | AssistantMessage = { id: message.id, role, content: textOf(message) };
-  return { original: message, renderer, preview };
-}));
-const copilotMessages = computed(() => visibleMessages.value.map(({ preview }) => preview));
-const copilotAttachments = computed<Attachment[]>(() => attachments.value.map(file => ({
-  id: file.id,
-  type: file.mediaType.startsWith("image/") ? "image" : "document",
-  source: { type: "data", value: file.data.slice(file.data.indexOf(",") + 1), mimeType: file.mediaType },
-  filename: file.filename,
-  size: file.size,
-  status: "ready",
-})));
 
 defineShortcuts({
   meta_u: {
@@ -85,10 +70,11 @@ defineShortcuts({
     },
   },
 });
-const attachmentOptions: ToolsMenuItem[] = [
-  { label: "Photos", action: () => photosInput.value?.click() },
-  { label: "Take photo", action: () => cameraInput.value?.click() },
-  { label: "Files", action: () => filesInput.value?.click() },
+
+const attachmentOptions: DropdownMenuItem[] = [
+  { label: "Photos", icon: "i-lucide-images", onSelect: () => photosInput.value?.click() },
+  { label: "Take photo", icon: "i-lucide-camera", onSelect: () => cameraInput.value?.click() },
+  { label: "Files", icon: "i-lucide-file-up", onSelect: () => filesInput.value?.click() },
 ];
 
 async function addFiles(files: readonly File[]) {
@@ -102,7 +88,7 @@ async function addFiles(files: readonly File[]) {
         break;
       }
 
-      const remaining = MAX_CHAT_FILE_BYTES - attachments.value.reduce((total, file) => total + file.size, 0);
+      const remaining = MAX_CHAT_FILE_BYTES - attachments.value.reduce((total, current) => total + current.size, 0);
       try {
         const attachment = await prepareChatFile(file, remaining);
         attachments.value = [...attachments.value, attachment];
@@ -161,9 +147,9 @@ function removeAttachment(id: string) {
 }
 
 const starters = [
-  { label: "Plan my day", detail: "Prioritize tasks and make a schedule.", icon: "i-lucide-calendar-days", prompt: "Help me plan my day." },
-  { label: "Draft a message", detail: "Write a text, email, or note.", icon: "i-lucide-pen-line", prompt: "Help me draft a message." },
-  { label: "Review what Eve remembers", detail: "Check saved details and preferences.", icon: "i-lucide-user-round", prompt: "What do you know about me?" },
+  { label: "Plan my day", icon: "i-lucide-calendar-days", prompt: "Help me plan my day." },
+  { label: "Draft a message", icon: "i-lucide-pen-line", prompt: "Help me draft a message." },
+  { label: "What do you remember?", icon: "i-lucide-sparkles", prompt: "What do you know about me?" },
 ];
 
 function insertTranscript(text: string) {
@@ -177,7 +163,7 @@ function chooseStarter(prompt: string) {
 }
 
 function focusComposer() {
-  void nextTick(() => viewport.value?.querySelector("textarea")?.focus());
+  void nextTick(() => composer.value?.textareaRef?.focus());
 }
 
 // Replay rebuilds pending sign-ins after mount; check each as it appears, in
@@ -188,13 +174,27 @@ watch(() => pendingChallenges.value.length, (count, previous) => {
   }
 });
 
+const atLatest = ref(true);
+
+function updateScroll() {
+  const el = viewport.value;
+  if (!el) return;
+  atLatest.value = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+}
+
+function jumpToLatest(smooth = true) {
+  const el = viewport.value;
+  if (!el) return;
+  atLatest.value = true;
+  el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "instant" });
+}
+
+watch(startOpen, (open) => {
+  if (!open) jumpToLatest(false);
+}, { flush: "post" });
+
 onMounted(() => {
   void tryResumeConnectedChallenges({ skipIfBusy: isBusy.value });
-  const textarea = viewport.value?.querySelector("textarea");
-  if (textarea) {
-    textarea.maxLength = MAX_CHAT_TEXT_LENGTH;
-    textarea.setAttribute("aria-label", "Message Eve");
-  }
 
   if (import.meta.client) {
     const onFocus = () => {
@@ -209,22 +209,16 @@ onMounted(() => {
 
 const actionError = ref<Error>();
 const copied = ref("");
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 const toast = useToast();
 
-function jumpToLatest() {
-  const element = viewport.value?.querySelector("[data-testid='copilot-chat-view-scroll']");
-  if (element) element.scrollTop = element.scrollHeight;
-}
-
-watch(startOpen, (open) => {
-  if (!open) jumpToLatest();
-}, { flush: "post" });
+onUnmounted(() => clearTimeout(copiedTimer));
 
 async function submitDraft(draft: ChatDraft) {
   startOpen.value = false;
   submitting.value = true;
   actionError.value = undefined;
-  jumpToLatest();
+  jumpToLatest(false);
   try {
     if (await send(draft)) emit("sent");
   }
@@ -238,8 +232,8 @@ async function submitDraft(draft: ChatDraft) {
   }
 }
 
-function handleSubmit(value = input.value) {
-  const text = value.trim().slice(0, MAX_CHAT_TEXT_LENGTH);
+function handleSubmit() {
+  const text = input.value.trim().slice(0, MAX_CHAT_TEXT_LENGTH);
   if (isBusy.value || composerDisabled.value || (!text && !attachments.value.length)) return;
   const draft = { text, attachments: attachments.value };
   input.value = "";
@@ -279,6 +273,10 @@ async function copyMessage(message: UIMessage) {
   try {
     await navigator.clipboard.writeText(text);
     copied.value = message.id;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      if (copied.value === message.id) copied.value = "";
+    }, 1800);
   }
   catch {
     toast.add({ title: "Could not copy the message", color: "error" });
@@ -319,16 +317,16 @@ async function voteFor(message: UIMessage, value: ChatVote) {
 
 function canRegenerate(message: UIMessage) {
   const prompt = originalPrompt(message.id);
-  return prompt?.parts.some(part => part.type === "text" && part.text.trim() || part.type === "file" && chatMediaId(part.url));
+  return prompt?.parts.some(part => (part.type === "text" && part.text.trim()) || (part.type === "file" && chatMediaId(part.url)));
 }
 
 async function regenerateReply(message: UIMessage) {
   if (regenerating.value || submitting.value || dictating.value || isBusy.value) return;
   regenerating.value = message.id;
-  jumpToLatest();
+  jumpToLatest(false);
   try {
     await regenerate(message.id);
-    jumpToLatest();
+    jumpToLatest(false);
   }
   catch (error) {
     toast.add({
@@ -364,12 +362,14 @@ watch(searchOpen, async (open) => {
     startOpen.value = false;
     await nextTick();
     finder.value?.inputRef?.focus();
-  } else {
+  }
+  else {
     search.value = "";
   }
 });
 watch(activeMatch, (id) => {
   if (!id) return;
+  atLatest.value = false;
   viewport.value?.querySelector(`[data-message-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
 }, { flush: "post" });
 
@@ -385,7 +385,7 @@ function handleInputResponses(responses: Parameters<typeof respond>[0]) {
 
 <template>
   <div
-    class="eve-chat relative flex min-h-0 min-w-0 flex-1 flex-col"
+    class="eve-chat relative flex min-h-0 min-w-0 flex-1 flex-col bg-default"
     @dragenter="onDragEnter"
     @dragleave="onDragLeave"
     @dragover="onDragOver"
@@ -393,433 +393,359 @@ function handleInputResponses(responses: Parameters<typeof respond>[0]) {
   >
     <div
       v-if="draggingFiles"
-      class="pointer-events-none absolute inset-3 z-50 grid place-items-center rounded-3xl border-2 border-dashed border-(--eve-accent) bg-default/95"
+      class="pointer-events-none absolute inset-3 z-30 grid place-items-center rounded-2xl border-2 border-dashed border-(--eve-accent) bg-default/92 backdrop-blur-xs"
       aria-hidden="true"
     >
-      <span class="flex items-center gap-2 font-medium">
-        <UIcon name="i-lucide-upload" />
+      <span class="flex items-center gap-2 text-sm font-medium text-highlighted">
+        <UIcon name="i-lucide-upload" class="size-4 text-(--eve-accent)" />
         Drop files to attach
       </span>
     </div>
-    <div v-if="searchOpen && !startOpen" class="shrink-0 border-b border-(--eve-line) bg-default px-3 py-2.5 sm:px-8">
-      <form class="mx-auto flex w-full max-w-3xl items-center gap-1" role="search" @submit.prevent="stepMatch(1)" @keydown.esc="searchOpen = false">
+
+    <div v-if="searchOpen && !startOpen" class="shrink-0 border-b border-default bg-default px-3 py-2 sm:px-6">
+      <form class="mx-auto flex w-full max-w-4xl items-center gap-1" role="search" @submit.prevent="stepMatch(1)" @keydown.esc="searchOpen = false">
         <UInput
           ref="finder"
           v-model="search"
           type="search"
+          size="sm"
           icon="i-lucide-search"
           placeholder="Find in conversation"
           aria-label="Find in conversation"
           class="min-w-0 flex-1"
-          :ui="{ base: 'rounded-xl' }"
+          :ui="{ base: 'rounded-lg bg-(--eve-composer)' }"
         />
-        <span v-if="search.trim()" aria-live="polite" class="shrink-0 px-1 text-xs text-muted">
-          {{ matches.length ? `${matchIndex + 1} of ${matches.length}` : 'No matches' }}
+        <span v-if="search.trim()" aria-live="polite" class="shrink-0 px-1.5 text-xs text-muted">
+          {{ matches.length ? `${matchIndex + 1} / ${matches.length}` : 'No matches' }}
         </span>
-        <UButton type="button" icon="i-lucide-chevron-up" variant="ghost" color="neutral" aria-label="Previous match" :disabled="!matches.length" @click="stepMatch(-1)" />
-        <UButton type="button" icon="i-lucide-chevron-down" variant="ghost" color="neutral" aria-label="Next match" :disabled="!matches.length" @click="stepMatch(1)" />
-        <UButton type="button" icon="i-lucide-x" variant="ghost" color="neutral" aria-label="Close search" @click="searchOpen = false" />
+        <UButton type="button" size="xs" icon="i-lucide-chevron-up" variant="ghost" color="neutral" aria-label="Previous match" :disabled="!matches.length" @click="stepMatch(-1)" />
+        <UButton type="button" size="xs" icon="i-lucide-chevron-down" variant="ghost" color="neutral" aria-label="Next match" :disabled="!matches.length" @click="stepMatch(1)" />
+        <UButton type="button" size="xs" icon="i-lucide-x" variant="ghost" color="neutral" aria-label="Close search" @click="searchOpen = false" />
       </form>
     </div>
-    <div ref="viewport" class="min-h-0 flex-1">
-      <CopilotChatView
-        :messages="copilotMessages"
-        :is-running="isBusy"
-        :welcome-screen="false"
-        :attachments="copilotAttachments"
-        :on-remove-attachment="removeAttachment"
-        auto-scroll="pin-to-bottom"
-      >
-        <template #message-view>
-          <div v-if="!startOpen && (visibleMessages.length || isBusy)" class="space-y-5 py-5 sm:space-y-7 sm:px-5 sm:py-8">
-            <component
-              :is="renderer"
-              v-for="{ original: message, preview, renderer } in visibleMessages"
-              :key="message.id"
-              :message="preview"
-              class="chat-turn"
-              :class="preview.role === 'user' ? 'chat-turn-user' : 'chat-turn-assistant'"
+
+    <div ref="viewport" class="min-h-0 flex-1 overflow-y-auto overscroll-contain" @scroll.passive="updateScroll">
+      <div class="mx-auto flex min-h-full w-full max-w-4xl flex-col px-3 pt-3 pb-4 sm:px-6 sm:pt-5 sm:pb-6">
+        <UChatMessages
+          v-if="!startOpen && (messages.length || isBusy)"
+          :messages="messages"
+          :status="status"
+          :should-auto-scroll="true"
+          :should-scroll-to-bottom="true"
+          :auto-scroll="false"
+          :ui="{ root: 'gap-0 px-0 [&>article]:last-of-type:min-h-0' }"
+          :assistant="{
+            side: 'left',
+            variant: 'naked',
+            ui: {
+              root: 'scroll-mt-3',
+              container: 'gap-0 pb-7',
+              body: 'w-full',
+              content: 'w-full space-y-2',
+              actions: 'eve-actions bottom-0.5 left-0 flex items-center gap-0.5',
+            },
+          }"
+          :user="{
+            side: 'right',
+            variant: 'naked',
+            ui: {
+              root: 'scroll-mt-3',
+              container: 'justify-end ms-auto max-w-[88%] sm:max-w-[78%] gap-0 pb-6',
+              body: 'max-w-full',
+              content: 'rounded-2xl bg-elevated px-3.5 py-2 text-[15px] leading-relaxed text-highlighted space-y-1.5',
+              actions: 'eve-actions bottom-0 right-0 flex items-center gap-0.5',
+            },
+          }"
+          class="min-w-0"
+        >
+          <template #indicator>
+            <ChatActivityIndicator />
+          </template>
+
+          <template #content="{ message }">
+            <div
+              :data-message-id="message.id"
+              class="min-w-0 wrap-anywhere"
+              :class="activeMatch === message.id ? 'rounded-xl ring-2 ring-(--eve-accent) ring-offset-4 ring-offset-default' : ''"
             >
-              <template #message-renderer>
-                <div
-                  class="chat-message min-w-0 wrap-anywhere"
-                  :class="{ 'is-search-match': activeMatch === message.id }"
-                >
-                  <div v-if="preview.role === 'assistant' || isSms(message)" class="mb-1.5 flex items-center gap-2 text-xs font-medium text-muted">
-                    <span v-if="preview.role === 'assistant'" class="eve-avatar size-6 rounded-lg">
-                      <AppLogo class="h-2.5 w-auto" />
-                    </span>
-                    <span v-if="preview.role === 'assistant'" class="font-semibold text-highlighted">Eve</span>
-                    <span v-if="isSms(message)" class="inline-flex items-center gap-1 rounded-full bg-default/70 px-2 py-0.5 dark:bg-default/45">
-                      <UIcon name="i-lucide-smartphone" class="size-3" />
-                      SMS
-                    </span>
-                  </div>
-                  <ChatMessageContentEve
-                    :message="message"
-                    :status="status"
-                    :is-last="message.id === messages.at(-1)?.id"
-                    :can-respond="!isBusy"
-                    @input-responses="handleInputResponses"
-                  />
-                </div>
-                <div
-                  v-if="preview.content && (message.id !== messages.at(-1)?.id || !isBusy)"
-                  class="chat-actions flex flex-wrap items-center gap-0.5"
-                  :class="{ 'justify-end': preview.role === 'user' }"
-                  role="group"
-                  aria-label="Message actions"
-                >
-                  <UTooltip :text="copied === message.id ? 'Copied' : 'Copy message'">
-                    <UButton
-                      type="button"
-                      variant="ghost"
-                      color="neutral"
-                      size="sm"
-                      :icon="copied === message.id ? 'i-lucide-check' : 'i-lucide-copy'"
-                      :aria-label="copied === message.id ? 'Copied' : 'Copy message'"
-                      class="rounded-lg text-muted"
-                      @click="copyMessage(message)"
-                    />
-                  </UTooltip>
-                  <template v-if="message.role === 'assistant'">
-                    <UTooltip v-for="vote in voteOptions" :key="vote" :text="vote === 1 ? 'Good reply' : 'Bad reply'">
-                      <UButton
-                        type="button"
-                        size="sm"
-                        :variant="votes[messageKey(message)] === vote ? 'soft' : 'ghost'"
-                        :color="votes[messageKey(message)] === vote ? (vote === 1 ? 'success' : 'error') : 'neutral'"
-                        :icon="vote === 1 ? 'i-lucide-thumbs-up' : 'i-lucide-thumbs-down'"
-                        :aria-label="vote === 1 ? 'Good reply' : 'Bad reply'"
-                        :aria-pressed="votes[messageKey(message)] === vote"
-                        :disabled="!!votesError || votePending.has(messageKey(message))"
-                        class="rounded-lg"
-                        @click="voteFor(message, vote)"
-                      />
-                    </UTooltip>
-                    <UTooltip v-if="canRegenerate(message)" text="Regenerate as a new reply">
-                      <UButton
-                        type="button"
-                        variant="ghost"
-                        color="neutral"
-                        size="sm"
-                        icon="i-lucide-rotate-cw"
-                        aria-label="Regenerate reply"
-                        :loading="regenerating === message.id"
-                        :disabled="isBusy || !!regenerating || submitting || dictating"
-                        class="rounded-lg text-muted"
-                        @click="regenerateReply(message)"
-                      />
-                    </UTooltip>
-                  </template>
-                </div>
-              </template>
-              <template #toolbar />
-              <template #tool-calls-view />
-            </component>
-            <ChatActivityIndicator v-if="isBusy && visibleMessages.at(-1)?.preview.role !== 'assistant'" class="px-1 pt-1" />
-          </div>
-          <section v-else class="chat-welcome mx-auto px-1 pb-8 text-center sm:px-5" aria-labelledby="chat-welcome-title">
-            <span class="eve-avatar mx-auto size-14 rounded-[1.2rem] shadow-sm sm:size-16">
-              <AppLogo class="h-5 w-auto sm:h-6" />
-            </span>
-            <h1 id="chat-welcome-title" class="mt-4 text-3xl font-semibold tracking-[-0.045em] text-highlighted sm:mt-5 sm:text-5xl">
-              {{ greeting }}
-            </h1>
-            <div class="mx-auto mt-5 grid max-w-2xl gap-2 text-left sm:mt-8 sm:grid-cols-3 sm:gap-3">
-              <button
-                v-for="starter in starters"
-                :key="starter.label"
-                type="button"
-                class="chat-starter flex items-center gap-3 rounded-2xl border p-3 text-left sm:flex-col sm:items-start sm:gap-2 sm:p-4"
-                :disabled="dictating"
-                @click="chooseStarter(starter.prompt)"
+              <div
+                v-if="isSms(message)"
+                class="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-muted"
               >
-                <span class="eve-avatar size-8 shrink-0 rounded-lg">
-                  <UIcon :name="starter.icon" class="size-4" />
-                </span>
-                <span class="min-w-0 grow">
-                  <span class="block text-sm font-semibold text-highlighted">{{ starter.label }}</span>
-                  <span class="mt-0.5 block text-xs leading-snug text-muted">{{ starter.detail }}</span>
-                </span>
-                <UIcon name="i-lucide-arrow-up-right" class="size-4 shrink-0 text-muted sm:hidden" />
-              </button>
-            </div>
-            <UButton
-              v-if="startOpen && messages.length"
-              type="button"
-              label="Back to conversation"
-              icon="i-lucide-messages-square"
-              variant="ghost"
-              color="neutral"
-              class="mt-3 rounded-xl sm:mt-4"
-              @click="startOpen = false"
-            />
-          </section>
-        </template>
-
-        <template #scroll-to-bottom-button="{ onClick }">
-          <button type="button" class="chat-latest pointer-events-auto inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium" @click="onClick">
-            <UIcon name="i-lucide-arrow-down" class="size-4" />
-            Jump to latest
-          </button>
-        </template>
-
-        <template #input>
-          <div class="space-y-2 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-5">
-            <div class="mx-auto w-full max-w-3xl space-y-2 px-4 sm:px-8">
-              <AgentAuthorizationRequest
-                v-for="challenge in pendingChallenges"
-                :key="`pending-${challenge.name}`"
-                :challenge="challenge"
-              />
-              <AgentAuthorizationRequest
-                v-for="challenge in failedChallenges"
-                :key="`failed-${challenge.name}`"
-                :challenge="challenge"
-              />
-
-              <input ref="photosInput" type="file" :accept="PHOTO_ACCEPT" multiple class="hidden" @change="onPick">
-              <input ref="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" @change="onPick">
-              <input ref="filesInput" type="file" :accept="FILE_ACCEPT" multiple class="hidden" @change="onPick">
-              <div v-if="attachmentError || actionError || chatError" role="alert" class="pointer-events-auto flex items-start gap-2 rounded-xl border border-error/25 bg-default px-3 py-2 text-sm text-error">
-                <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0" />
-                <p>{{ attachmentError || actionError?.message || chatError?.message }}</p>
+                <UIcon name="i-lucide-smartphone" class="size-3" />
+                <span>SMS</span>
               </div>
-              <p v-if="preparingFiles" role="status" class="text-xs text-muted">Preparing attachments…</p>
+              <ChatMessageContentEve
+                :message="message"
+                :status="status"
+                :is-last="message.id === messages.at(-1)?.id"
+                :can-respond="!isBusy"
+                @input-responses="handleInputResponses"
+              />
             </div>
-            <CopilotChatInput
-              :model-value="input"
-              :disabled="composerDisabled"
-              :is-running="isBusy"
-              :tools-menu="attachmentOptions"
-              :auto-focus="false"
-              :clear-on-submit="false"
-              :show-disclaimer="false"
-              placeholder="Message Eve…"
-              @update:model-value="input = $event.slice(0, MAX_CHAT_TEXT_LENGTH)"
-              @submit-message="handleSubmit"
-              @stop="cancel()"
-              @keydown.enter.capture="sendAttachmentOnly"
-              @paste="onPaste"
-            >
-              <template #add-menu-button="{ disabled, menuOpen, toggleMenu }">
-                <UTooltip text="Add photos or files">
+          </template>
+
+          <template #actions="{ message }">
+            <template v-if="textOf(message) && (message.id !== messages.at(-1)?.id || !isBusy)">
+              <UTooltip :text="copied === message.id ? 'Copied' : 'Copy'">
+                <UButton
+                  type="button"
+                  variant="ghost"
+                  color="neutral"
+                  size="xs"
+                  :icon="copied === message.id ? 'i-lucide-check' : 'i-lucide-copy'"
+                  :aria-label="copied === message.id ? 'Copied' : 'Copy message'"
+                  class="text-muted hover:text-highlighted"
+                  @click="copyMessage(message)"
+                />
+              </UTooltip>
+              <template v-if="message.role === 'assistant'">
+                <UTooltip v-for="vote in voteOptions" :key="vote" :text="vote === 1 ? 'Good reply' : 'Bad reply'">
                   <UButton
                     type="button"
-                    icon="i-lucide-plus"
-                    aria-label="Add photos or files"
-                    :aria-expanded="menuOpen"
-                    :disabled="disabled"
-                    color="neutral"
+                    size="xs"
+                    :variant="votes[messageKey(message)] === vote ? 'soft' : 'ghost'"
+                    :color="votes[messageKey(message)] === vote ? (vote === 1 ? 'success' : 'error') : 'neutral'"
+                    :icon="vote === 1 ? 'i-lucide-thumbs-up' : 'i-lucide-thumbs-down'"
+                    :aria-label="vote === 1 ? 'Good reply' : 'Bad reply'"
+                    :aria-pressed="votes[messageKey(message)] === vote"
+                    :disabled="!!votesError || votePending.has(messageKey(message))"
+                    class="text-muted hover:text-highlighted"
+                    @click="voteFor(message, vote)"
+                  />
+                </UTooltip>
+                <UTooltip v-if="canRegenerate(message)" text="Regenerate">
+                  <UButton
+                    type="button"
                     variant="ghost"
-                    class="chat-add size-10 justify-center rounded-full sm:size-11"
-                    @click="toggleMenu()"
+                    color="neutral"
+                    size="xs"
+                    icon="i-lucide-rotate-cw"
+                    aria-label="Regenerate reply"
+                    :loading="regenerating === message.id"
+                    :disabled="isBusy || !!regenerating || submitting || dictating"
+                    class="text-muted hover:text-highlighted"
+                    @click="regenerateReply(message)"
                   />
                 </UTooltip>
               </template>
-              <template #start-transcribe-button>
-                <div :class="dictating ? 'absolute inset-x-3 bottom-full mb-2 rounded-xl border border-default bg-default px-2 py-1 shadow-sm' : ''">
-                  <ChatDictation
-                    v-model:active="dictating"
-                    :disabled="preparingFiles || submitting || !!regenerating || isBusy"
-                    @transcript="insertTranscript"
-                  />
-                </div>
-              </template>
-              <template #send-button="{ onClick }">
+            </template>
+          </template>
+        </UChatMessages>
+
+        <section v-else class="mx-auto my-auto w-full max-w-2xl px-1 py-8 text-center sm:py-12" aria-labelledby="chat-welcome-title">
+          <div class="inline-flex items-center justify-center text-(--eve-accent)" aria-hidden="true">
+            <UIcon name="i-lucide-sparkle" class="size-7" />
+          </div>
+          <h1 id="chat-welcome-title" class="mt-3 font-serif text-3xl font-normal tracking-[-0.02em] text-highlighted sm:text-[2.6rem] sm:leading-tight">
+            {{ greeting }}
+          </h1>
+          <div class="mt-6 flex flex-wrap items-center justify-center gap-2">
+            <button
+              v-for="starter in starters"
+              :key="starter.label"
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-full border border-default bg-(--eve-composer) px-3.5 py-1.5 text-sm text-toned transition-colors hover:border-accented hover:text-highlighted disabled:opacity-50"
+              :disabled="dictating"
+              @click="chooseStarter(starter.prompt)"
+            >
+              <UIcon :name="starter.icon" class="size-3.5 text-muted" />
+              <span>{{ starter.label }}</span>
+            </button>
+          </div>
+          <UButton
+            v-if="startOpen && messages.length"
+            type="button"
+            label="Back to conversation"
+            icon="i-lucide-arrow-left"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            class="mt-5 text-muted hover:text-highlighted"
+            @click="startOpen = false"
+          />
+        </section>
+      </div>
+    </div>
+
+    <div class="relative shrink-0 bg-linear-to-t from-default via-default/95 to-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4">
+      <UButton
+        v-if="!atLatest && !startOpen && messages.length"
+        type="button"
+        color="neutral"
+        variant="outline"
+        size="xs"
+        icon="i-lucide-arrow-down"
+        aria-label="Jump to latest message"
+        class="absolute -top-10 left-1/2 size-8 -translate-x-1/2 justify-center rounded-full border-default bg-(--eve-composer) text-toned shadow-sm hover:text-highlighted"
+        @click="jumpToLatest()"
+      />
+
+      <div class="mx-auto w-full max-w-4xl space-y-2">
+        <AgentAuthorizationRequest
+          v-for="challenge in pendingChallenges"
+          :key="`pending-${challenge.name}`"
+          :challenge="challenge"
+        />
+        <AgentAuthorizationRequest
+          v-for="challenge in failedChallenges"
+          :key="`failed-${challenge.name}`"
+          :challenge="challenge"
+        />
+
+        <input ref="photosInput" type="file" :accept="PHOTO_ACCEPT" multiple class="hidden" @change="onPick">
+        <input ref="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" @change="onPick">
+        <input ref="filesInput" type="file" :accept="FILE_ACCEPT" multiple class="hidden" @change="onPick">
+
+        <div v-if="attachmentError || actionError || chatError" role="alert" class="flex items-start gap-2 rounded-xl border border-error/25 bg-(--eve-composer) px-3 py-2 text-xs text-error">
+          <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-3.5 shrink-0" />
+          <p>{{ attachmentError || actionError?.message || chatError?.message }}</p>
+        </div>
+
+        <UChatPrompt
+          ref="composer"
+          v-model="input"
+          :disabled="submitting || dictating"
+          :maxlength="MAX_CHAT_TEXT_LENGTH"
+          :rows="1"
+          :maxrows="8"
+          :autofocus="false"
+          variant="naked"
+          placeholder="Message Eve…"
+          aria-label="Message Eve"
+          class="eve-composer rounded-2xl bg-(--eve-composer) px-3 pt-2.5 pb-2 shadow-(--eve-shadow) ring-1 ring-(--eve-composer-ring) transition-[box-shadow,ring-color] focus-within:ring-(--eve-composer-focus)"
+          :ui="{
+            root: 'gap-1.5',
+            base: 'px-1 py-0.5 text-[15px] leading-relaxed text-highlighted placeholder:text-dimmed',
+            footer: 'pt-1',
+          }"
+          @submit="handleSubmit"
+          @keydown.enter="sendAttachmentOnly"
+          @paste="onPaste"
+        >
+          <template v-if="attachments.length" #header>
+            <ul aria-label="Draft attachments" class="flex w-full flex-wrap gap-1.5 pb-1">
+              <li
+                v-for="file in attachments"
+                :key="file.id"
+                class="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-default bg-muted py-1 ps-1 pe-1.5"
+              >
+                <img
+                  v-if="file.mediaType.startsWith('image/')"
+                  :src="file.data"
+                  alt=""
+                  class="size-8 rounded-md object-cover"
+                >
+                <span v-else class="grid size-8 shrink-0 place-items-center rounded-md bg-elevated">
+                  <UIcon name="i-lucide-file-text" class="size-4 text-muted" />
+                </span>
+                <span :title="file.filename" class="max-w-32 truncate text-xs font-medium text-default sm:max-w-44">
+                  {{ file.filename }}
+                </span>
                 <UButton
-                  v-if="!dictating && status === 'error' && !hasDraft && !isBusy"
                   type="button"
-                  aria-label="Retry message"
-                  title="Retry message"
-                  icon="i-lucide-rotate-ccw"
+                  icon="i-lucide-x"
                   variant="ghost"
                   color="neutral"
-                  class="size-10 justify-center rounded-full sm:size-11"
-                  :loading="submitting"
-                  @click="retryLast"
+                  size="xs"
+                  :aria-label="`Remove ${file.filename}`"
+                  @click="removeAttachment(file.id)"
                 />
-                <UButton
-                  v-else-if="!dictating"
-                  type="button"
-                  :aria-label="isBusy ? 'Stop reply' : 'Send message'"
-                  :title="isBusy ? 'Stop reply' : 'Send message'"
-                  :icon="isBusy ? 'i-lucide-square' : 'i-lucide-arrow-up'"
-                  variant="solid"
-                  color="neutral"
-                  class="chat-send size-10 justify-center rounded-full sm:size-11"
-                  :disabled="!isBusy && !canSend"
-                  @click="isBusy || input.trim() ? onClick() : handleSubmit()"
+              </li>
+            </ul>
+          </template>
+
+          <template #footer>
+            <div class="flex min-w-0 flex-1 items-center gap-1.5">
+              <UDropdownMenu :items="attachmentOptions" :content="{ align: 'start', side: 'top', sideOffset: 8 }">
+                <UTooltip text="Attach photos or files">
+                  <UButton
+                    type="button"
+                    icon="i-lucide-plus"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Add attachment"
+                    :disabled="preparingFiles || submitting || dictating"
+                    class="size-8 justify-center rounded-lg text-muted hover:text-highlighted"
+                  />
+                </UTooltip>
+              </UDropdownMenu>
+              <span v-if="preparingFiles" role="status" class="text-xs text-muted">Preparing…</span>
+
+              <div
+                v-show="dictating || (!isBusy && !(status === 'error' && !hasDraft))"
+                class="ms-auto flex items-center"
+                :class="{ 'min-w-0 flex-1': dictating }"
+              >
+                <ChatDictation
+                  v-model:active="dictating"
+                  :disabled="preparingFiles || submitting || !!regenerating || isBusy"
+                  @transcript="insertTranscript"
                 />
-              </template>
-            </CopilotChatInput>
-          </div>
-        </template>
-      </CopilotChatView>
+              </div>
+
+              <UChatPromptSubmit
+                v-if="!dictating && (isBusy || (status === 'error' && !hasDraft))"
+                :status="status"
+                size="sm"
+                :aria-label="isBusy ? 'Stop reply' : 'Retry message'"
+                class="ms-auto size-8 shrink-0 justify-center rounded-full"
+                :class="isBusy ? 'bg-inverted text-inverted hover:opacity-90' : ''"
+                @stop="cancel()"
+                @reload="retryLast"
+              />
+              <UButton
+                v-else-if="!dictating"
+                :type="input.trim() ? 'submit' : 'button'"
+                size="sm"
+                icon="i-lucide-arrow-up"
+                aria-label="Send message"
+                title="Send message"
+                color="neutral"
+                variant="solid"
+                :loading="submitting"
+                :disabled="!canSend"
+                class="eve-send size-8 shrink-0 justify-center rounded-full"
+                @click="!input.trim() && handleSubmit()"
+              />
+            </div>
+          </template>
+        </UChatPrompt>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.eve-chat {
-  --eve-accent: #16665a;
-  --eve-tint: #e8f3ef;
-  --eve-paper: #f8faf9;
-  --eve-line: #dce7e3;
-  --eve-surface: #fff;
-  --eve-send: #185e53;
-  --eve-shadow: 0 6px 22px rgb(28 67 55 / 8%);
-  background: var(--eve-paper);
+.eve-chat :deep(.eve-actions) {
+  opacity: 0;
+  transition: opacity 140ms ease-out;
 }
 
-:global(.dark .eve-chat) {
-  --eve-accent: #a3dece;
-  --eve-tint: #213632;
-  --eve-paper: #141a18;
-  --eve-line: #334842;
-  --eve-surface: #1d2623;
-  --eve-send: #82ccb8;
-  --eve-shadow: 0 6px 22px rgb(0 0 0 / 26%);
+.eve-chat :deep(.group\/message:hover .eve-actions),
+.eve-chat :deep(.group\/message:focus-within .eve-actions) {
+  opacity: 1;
 }
 
-.eve-avatar {
-  display: grid;
-  place-items: center;
-  background: var(--eve-tint);
-  color: var(--eve-accent);
-}
-
-.chat-welcome {
-  padding-top: clamp(1.4rem, 10dvh, 7rem);
-}
-
-.chat-starter,
-.chat-latest {
-  border-color: var(--eve-line);
-  background: var(--eve-surface);
-  transition: background-color 160ms, border-color 160ms;
-}
-
-.chat-starter:hover:not(:disabled),
-.chat-latest:hover {
-  border-color: var(--eve-accent);
-  background: var(--eve-tint);
-}
-
-.chat-starter:disabled {
-  opacity: 0.55;
-}
-
-.chat-starter:focus-visible,
-.chat-latest:focus-visible {
-  outline: 2px solid var(--eve-accent);
-  outline-offset: 3px;
-}
-
-.chat-latest {
-  color: var(--eve-accent);
-  box-shadow: var(--eve-shadow);
-}
-
-.eve-chat :deep(.chat-turn-user) {
-  padding-top: 0;
-}
-
-.chat-message {
-  color: var(--ui-text);
-  font-size: 1rem;
-  line-height: 1.65;
-}
-
-.chat-turn-user .chat-message {
-  width: fit-content;
-  max-width: 88%;
-  border: 1px solid var(--eve-line);
-  border-radius: 1.25rem 1.25rem 0.4rem 1.25rem;
-  background: var(--eve-tint);
-  padding: 0.55rem 0.9rem;
-}
-
-.chat-turn-assistant .chat-message {
-  border-radius: 0.75rem;
-  padding-inline: 0.25rem;
-}
-
-.is-search-match {
-  outline: 2px solid var(--eve-accent);
-  outline-offset: 4px;
-}
-
-.chat-actions {
-  margin-top: 0.2rem;
-  color: var(--ui-text-muted);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .chat-actions {
-    opacity: 0.7;
-    transition: opacity 150ms;
-  }
-
-  .chat-turn:hover .chat-actions,
-  .chat-turn:focus-within .chat-actions {
-    opacity: 1;
+@media (hover: none), (pointer: coarse) {
+  .eve-chat :deep(.eve-actions) {
+    opacity: 0.72;
   }
 }
 
-@media (pointer: coarse) {
-  .chat-actions :deep(button) {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-  }
+.eve-send:not(:disabled) {
+  background: var(--eve-accent);
+  color: #ffffff;
 }
 
-.eve-chat :deep([data-copilotkit]) {
-  --foreground: var(--ui-text);
-  --background: var(--eve-surface);
-  --muted: var(--eve-tint);
-  --muted-foreground: var(--ui-text-muted);
-  --border: var(--eve-line);
-  --ring: var(--eve-accent);
+.eve-send:hover:not(:disabled) {
+  background: var(--eve-accent-hover);
 }
 
-.eve-chat :deep([data-testid="copilot-chat-input-shell"]) {
-  border: 1px solid var(--eve-line);
-  border-radius: 1.5rem;
-  background: var(--eve-surface);
-  box-shadow: var(--eve-shadow);
-}
-
-.eve-chat :deep([data-testid="copilot-chat-input-shell"]:focus-within) {
-  border-color: var(--eve-accent);
-}
-
-.eve-chat :deep(textarea::placeholder) {
-  color: var(--ui-text-muted);
-}
-
-.chat-add {
-  background: var(--eve-tint);
-  color: var(--eve-accent);
-}
-
-.chat-send:not(:disabled) {
-  background: var(--eve-send);
-  color: white;
-}
-
-:global(.dark .eve-chat .chat-send:not(:disabled)) {
-  color: #132420;
-}
-
-.chat-send:hover:not(:disabled) {
-  filter: brightness(0.9);
-}
-
-@media (max-height: 540px) {
-  .chat-welcome {
-    padding-top: 1rem;
-  }
+.eve-send:disabled {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-dimmed);
+  opacity: 0.85;
 }
 </style>
